@@ -1,12 +1,13 @@
 BASE_DIR := $(shell pwd)
 CC		= gcc
-INCLUDE	= -I$(BASE_DIR)
-SOURCE  = $(BASE_DIR)
+INCLUDE	= -I$(BASE_DIR)/inc
+SOURCE  = $(BASE_DIR)/src
 EXEC 	= http_server
 CFLAGS	= -g $(INCLUDE) -MMD -MP
 RM		= rm -f
 
-SRCS	:=  $(SOURCE)/main.c
+SRCS	:=  $(SOURCE)/main.c \
+			$(SOURCE)/client_ops.c
 
 OBJECTS := $(SRCS:%.c=%.o)
 DEPS    := $(OBJECTS:.o=.d)
