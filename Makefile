@@ -1,15 +1,17 @@
 BASE_DIR := $(shell pwd)
-CC		= gcc
-INCLUDE	= -I$(BASE_DIR)/inc
-SOURCE  = $(BASE_DIR)/src
-EXEC 	= http_server
-CFLAGS	= -g $(INCLUDE) -MMD -MP
-RM		= rm -f
+CC		:= gcc
+INCLUDE	:= -I$(BASE_DIR)/inc
+SOURCE  := $(BASE_DIR)/src
+BIN		:= $(BASE_DIR)/bin
+BUILD	:= $(BASE_DIR)/build
+EXEC 	:= $(BIN)/http_server
+CFLAGS	:= -g $(INCLUDE) -MMD -MP
+RM		:= rm -rf
 
 SRCS	:=  $(SOURCE)/main.c \
 			$(SOURCE)/client_ops.c
 
-OBJECTS := $(SRCS:%.c=%.o)
+OBJECTS := $(SRCS:$(SOURCE)/%.c=$(BUILD)/%.o)
 DEPS    := $(OBJECTS:.o=.d)
 
 .PHONY: all clean run
@@ -21,15 +23,20 @@ all: $(EXEC)
 $(EXEC): $(OBJECTS)
 	$(CC) $(CFLAGS) $(OBJECTS) -o $(EXEC)
 
+$(BUILD):
+	mkdir -p $(BUILD)
+
+$(OBJECTS): | $(BUILD)
+
 # Compile .c files into .o files
-$(SOURCE)/%.o: $(SOURCE)/%.c
+$(BUILD)/%.o: $(SOURCE)/%.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # Include dependency files for incremental builds
 -include $(DEPS)
 
 clean:
-	$(RM) $(EXEC) $(SOURCE)/*.o $(SOURCE)/*.d
+	$(RM) $(EXEC) $(BUILD)
 
 run: all
 	./$(EXEC)
