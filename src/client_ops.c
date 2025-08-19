@@ -5,8 +5,13 @@
 #include <fcntl.h>
 #include <string.h>
 #include <unistd.h>
+#include <stdbool.h>
+#include <errno.h>
+#include <sys/sendfile.h>
 
-#define BUF_SIZE 2097152
+#include "http_response_status.h"
+
+#define SIZE_32KB 32768
 #define TOTAL_MIME_TYPES 4
 
 char all_mime_types[TOTAL_MIME_TYPES][2][50] = {
@@ -25,36 +30,6 @@ char *get_mime_type(char *extension)
         }
     }
     return "text/plain";
-}
-
-void gen_http_response(const char *file_name, char *extension, char *response, int *response_len)
-{
-    char *mime_type = get_mime_type(extension);
-
-    char *header = (char *) malloc(BUF_SIZE);
-    snprintf(header, BUF_SIZE,
-            "HTTP/1.1 200 OK\r\n"
-            "Content-Type: %s\r\n"
-            "\r\n", mime_type);
-    *response_len = 0;
-    memcpy(response, header, strlen(header));
-    *response_len = strlen(header);
-
-    int file_fd = open(file_name, O_RDONLY);
-    if (file_fd < 0) {
-        snprintf(response, BUF_SIZE,
-                 "HTTP/1.1 404 Not Found\r\n"
-                 "Content-Type: text/plain\r\n"
-                 "\r\n"
-                 "404 Not Found");
-        *response_len = strlen(response);
-        printf("ERROR: File open failed\n");
-    }
-    int read_bytes;
-    while ((read_bytes = read(file_fd, response + *response_len, BUF_SIZE - *response_len)) > 0) {
-        *response_len += read_bytes;
-    }
-    free(header);
 }
 
 char *get_file_extension(const char *file_name) {
@@ -84,39 +59,67 @@ char *url_decode(const char *src) {
 
 void *handle_client(void *args)
 {
-    int *client_fd = (int *)args;
-    int bytes_read;
-    char *buf = (char *) malloc(BUF_SIZE);
+    int client_fd = *((int *)args);
+	free(args);
 
-    bytes_read = read(*client_fd, buf, BUF_SIZE);
-    if (bytes_read < 0) {
-        printf("ERROR: read failed\n");
-    }
+	char header[SIZE_32KB];
+	ssize_t used = 0;
 
-    printf("Buffer is %s\n", buf);
+	// Read client request into header
+	while (1) {
+		ssize_t n = read(client_fd, header, SIZE_32KB - used);
+		if (n < 0) goto done;
+		used += n;
+		if (used >= 4 && memmem(header, used, "\r\n\r\n", 4)) break;
+		if (used == SIZE_32KB) { send_400(client_fd); goto done; }
+	}
 
-    regex_t regex;
-    regcomp(&regex, "^GET /([^ ?]*)", REG_EXTENDED);
-    regmatch_t matches[2];
+	// Parse header for method, url and version
+	char method[8], url[2048], version[16];
+	if (sscanf(header, "%7s %2047s %15s", method, url, version) != 3) { send_400(client_fd); goto done; }
+	printf("Method = %s\nurl = %s\nversion = %s\n", method, url, version);
 
-    if (regexec(&regex, buf, 2, matches, 0) == 0) {
-        buf[matches[1].rm_eo] = '\0';
-        const char *url_encoded_file_name = buf + matches[1].rm_so;
-        const char *file_name = url_decode(url_encoded_file_name);
+	bool is_head = strcmp(method, "HEAD") == 0;
+    if (!is_head && strcmp(method, "GET") != 0) { send_405(client_fd); goto done; }
 
-        char extension[10];
-        strcpy(extension, get_file_extension(file_name));
+	// Get file nam and its extension
+	const char *file_name = url_decode(url);
+	if (file_name[0] == '/') 
+		file_name++;
+	char extension[10];
+    strcpy(extension, get_file_extension(file_name));
 
-        char *response = (char *) malloc(BUF_SIZE * 2);
-        int response_len = 0;
-        gen_http_response(file_name, extension, response, &response_len);
-        printf("response %s\n", response);
+	// open requested file name
+	int fd = open(file_name, O_RDONLY | O_NOFOLLOW);
+    if (fd < 0) { send_404(client_fd); goto done; }
 
-        if (write(*client_fd, response, response_len) < 0) {
-            printf("ERROR: write failed\n");
+	struct stat st;
+    if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode)) { close(fd); send_403(client_fd); goto done; }
+
+	// Send Header to client
+	char *mime_type = get_mime_type(extension);
+	int hlen = snprintf(header, SIZE_32KB,
+			"HTTP/1.1 200 OK\r\n"
+			"Content-Length: %lld\r\n"
+			"Content-Type: %s\r\n"
+			"Connection: keep-alive\r\n\r\n",
+			(long long)st.st_size, mime_type);
+	printf("Header = %s\n", header);
+    write(client_fd, header, hlen);
+
+	// Send body to client
+	if (!is_head) {
+	   off_t off = 0;
+        while (off < st.st_size) {
+            ssize_t s = sendfile(client_fd, fd, &off, st.st_size - off);
+            if (s <= 0) { if (errno == EINTR) continue; break; }
         }
-        free(response);
     }
-    free(buf);
-    regfree(&regex);
+    close(fd);
+
+	// TODO: for keep-alive, loop back to read next request with idle timeout
+
+done:
+    close(client_fd);
+    return NULL;
 }

@@ -5,11 +5,12 @@ SOURCE  := $(BASE_DIR)/src
 BIN		:= $(BASE_DIR)/bin
 BUILD	:= $(BASE_DIR)/build
 EXEC 	:= $(BIN)/http_server
-CFLAGS	:= -g $(INCLUDE) -MMD -MP
+CFLAGS	:= -g $(INCLUDE) -MMD -MP -D_GNU_SOURCE
 RM		:= rm -rf
 
 SRCS	:=  $(SOURCE)/main.c \
-			$(SOURCE)/client_ops.c
+			$(SOURCE)/client_ops.c \
+			$(SOURCE)/http_response_status.c
 
 OBJECTS := $(SRCS:$(SOURCE)/%.c=$(BUILD)/%.o)
 DEPS    := $(OBJECTS:.o=.d)

@@ -56,10 +56,11 @@ int main()
 		int ret = pthread_create(&tid, NULL, handle_client, (void *)client_fd);
 		if (ret != 0) {
         	printf("ERROR: Failed to create thread\n");
-        	return -1;
+			close(*client_fd);
+			free(client_fd);
+			continue;
     	}
-		pthread_join(tid, NULL);
-		close(*client_fd);
+		pthread_detach(tid);
 	}
 
 	close(serv_fd);
