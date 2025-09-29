@@ -26,6 +26,7 @@ $(EXEC): $(OBJECTS)
 
 $(BUILD):
 	mkdir -p $(BUILD)
+	mkdir -p $(BIN)
 
 $(OBJECTS): | $(BUILD)
 
@@ -37,7 +38,7 @@ $(BUILD)/%.o: $(SOURCE)/%.c
 -include $(DEPS)
 
 clean:
-	$(RM) $(EXEC) $(BUILD)
+	$(RM) $(EXEC) $(BUILD) $(BIN)
 
 run: all
 	./$(EXEC)
